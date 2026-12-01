@@ -20,7 +20,7 @@ button{cursor:pointer}
 .brand{max-width:560px;margin:0 auto 8px;display:flex;align-items:center;gap:8px;font-weight:800;font-size:17px}
 .logo{width:28px;height:28px;border-radius:8px;background:var(--pri);display:grid;place-items:center}
 .brand small{margin-left:auto;font-weight:400;color:var(--mute);font-size:13px}
-.tabs{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--soft);border-radius:12px;padding:4px}
+.tabs{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;background:var(--soft);border-radius:12px;padding:4px}
 .tabs button{border:0;background:none;border-radius:9px;min-height:44px;font-weight:600;font-size:14px;line-height:1.15;color:var(--mute)}
 .tabs button[aria-selected=true]{background:var(--card);color:var(--pri);box-shadow:0 1px 3px #0002}
 main{max-width:560px;margin:0 auto;padding:16px 14px 60px}
@@ -141,7 +141,6 @@ main{padding-bottom:90px}
   <nav class="tabs" role="tablist">
     <button role="tab" id="t-book" data-v="book">Customer<br>booking</button>
     <button role="tab" id="t-board" data-v="board">Staff login<br>&amp; board</button>
-    <button role="tab" id="t-job" data-v="job">Job<br>card</button>
   </nav>
 </header>
 <main id="app"></main>
@@ -375,7 +374,7 @@ function noteRow(n,i){
 function vJob(){
   if(!user())return `<p class="lead" style="margin-top:8px">Job cards are staff only.</p>`+vLogin();
   const j=st.jobId&&job(st.jobId);
-  if(!j)return whoBar()+`<h1>Pick a job</h1><p class="lead">Choose a job to open its card.</p>`+db.jobs.map(j=>`<button class="job" data-a="open" data-id="${j.id}"><div class="jt"><div><b>${esc(j.service)}</b><div class="meta">#${j.id} · ${esc(j.vehicle)} · ${esc(j.name)}</div></div>${badge(j)}</div></button>`).join('');
+  if(!j){st.view="board";return vBoard()}
   const u=user(),own=isOwner(),d=j.tasks.filter(t=>t.done).length;
   const others=db.staff.filter(s=>s.id!==j.signedId);
   const sign=j.signedBy?`<div class="stamp">✓ Accepted &amp; signed by ${esc(j.signedBy)}<small>${new Date(j.signedAt).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}${j.reBy?` · reassigned by ${esc(j.reBy)}`:''}</small></div>
@@ -394,7 +393,6 @@ function vJob(){
    ${j.tasks.length?j.tasks.map(taskRow).join(''):'<p class="empty">No tasks yet.</p>'}
    <form class="send" data-f="task"><input name="m" placeholder="Add a task…" autocomplete="off" aria-label="New task"><button class="btn">Add</button></form></div>
   <div class="card"><div class="seg" role="tablist"><button role="tab" data-a="pane" data-k="chat" aria-selected="${st.pane!=='notes'}">Customer chat (${j.chat.length})</button><button role="tab" data-a="pane" data-k="notes" aria-selected="${st.pane==='notes'}">Internal notes (${j.notes.length})</button></div>${pane}</div>
-  <button class="btn ghost" data-a="ascust">Preview as this customer</button>
   ${own?`<button class="btn deljob" data-a="deljob" data-confirm="Tap again to permanently delete job #${j.id}">Delete this job</button><div class="err" id="j-err"></div>`:''}`;
 }
 function vStaff(){
@@ -432,7 +430,7 @@ function vDrawer(){
   return h;
 }
 function render(focusSel){
-  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===st.view));
+  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===(st.view==='job'?'board':st.view)));
   if(st.drawer)st.seen=db.outbox.length;
   app.innerHTML=(st.view==='book'?vBook():st.view==='board'?vBoard():vJob());
   layer.innerHTML='';
@@ -518,7 +516,6 @@ document.addEventListener('click',async e=>{
   if(a==='edit'){st.edit=b.dataset.k;return render('.inl input')}
   if(a==='canceledit'){st.edit=null;return render()}
   if(a==='reset'){db=seed();Object.assign(st,{bpane:'jobs',jobId:null,custJob:null,filter:'all',seen:0,user:null});return render()}
-  if(a==='ascust'){st.custJob=j.id;return go('book')}
   if(a==='toggleset'){db.settings[b.dataset.k]=b.checked;log(`Turned ${b.dataset.k==='text'?'text messages':'emails'} ${b.checked?'on':'off'}`);return render()}
   if(a==='tpldefault'){db.settings.tpl=JSON.parse(JSON.stringify(TPL));log('Restored default message templates');return render()}
   if(a==='resetcode'&&isAdmin()){const id=b.dataset.id,s=id==='admin'?{id,name:'Tech Admin'}:db.staff.find(x=>x.id===id);let np;
