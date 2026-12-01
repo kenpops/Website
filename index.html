@@ -150,7 +150,6 @@ main{padding-bottom:90px}
 const KEY='nhs-proto-v3', BIZ='TheBimmerPlug', LINK=window.location.origin + window.location.pathname + '#check';
 const SERVICES=['Full Interior & Exterior Detail','Exterior Wash & Wax','Interior Deep Clean','Paint Correction / Polish','Ceramic Coating','Diagnostics / Check Engine','Oil Change & Maintenance','Performance','Other / Custom Vehicle Service'];
 const TIMES=['Morning (8–11)','Midday (11–2)','Afternoon (2–5)','Evening (5–7)','ASAP / emergency'];
-const ADMIN_CODE='9999';
 const EMAILJS={publicKey:'6dcylnpv8t2A_3p0U',serviceId:'service_plg',templateId:'template_1k9rkjr'};
 try{if(window.emailjs)emailjs.init({ publicKey: '6dcylnpv8t2A_3p0U' });else console.warn('EmailJS SDK did not load')}catch(e){console.warn('EmailJS init failed',e)}
 /* ===== SUPABASE SETTINGS =====
@@ -168,7 +167,7 @@ const TPL={
 const EVN={book:'Booking confirmation',accept:'Job accepted & signed',reply:'Staff chat reply'};
 const now=()=>Date.now(), H=36e5;
 function seed(){const t=now();return{seq:3,sseq:4,
- staff:[{id:'s1',name:'Owner',role:'Owner',code:'1111'},{id:'s2',name:'Worker 1',role:'Technician',code:'2222'},{id:'s3',name:'Worker 2',role:'Technician',code:'3333'}],
+ staff:[{id:'s1',name:'Owner',role:'Owner'},{id:'s2',name:'Worker 1',role:'Technician'},{id:'s3',name:'Worker 2',role:'Technician'}], // PINs live only in the locked staff_pins table
  settings:{text:true,email:true,tpl:JSON.parse(JSON.stringify(TPL))},
  outbox:[],log:[{at:t,who:'System',what:'Demo data loaded'}],
  jobs:[
@@ -183,12 +182,17 @@ let db; try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!db||!Array.isArray(db.jobs)||!db.staff)db=seed();
 const st={view:'book',cpane:'book',user:null,jobId:null,custJob:null,filter:'all',pane:'chat',edit:null,drawer:false,seen:0};
 try{const s=JSON.parse(sessionStorage.getItem(KEY+'s'));if(s)Object.assign(st,s,{edit:null,drawer:false})}catch(e){}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(db));const{edit,drawer,...keep}=st;sessionStorage.setItem(KEY+'s',JSON.stringify(keep))}catch(e){}syncSoon()}
+if(!st.pin)st.user=null;
+function save(){(db.staff||[]).forEach(s=>{delete s.code});try{localStorage.setItem(KEY,JSON.stringify(db));const{edit,drawer,...keep}=st;sessionStorage.setItem(KEY+'s',JSON.stringify(keep))}catch(e){}syncSoon()}
 /* ---- Supabase sync: each job is one row; staff and settings are rows in app_state; the activity log is insert-only ---- */
 /* TEMPORARY: show Supabase errors on screen (each distinct error once until things work again) */
 function sbErr(where,e){const msg=(e&&(e.message||e.error_description||e.details))||String(e);const code=e&&e.code?` [code ${e.code}]`:'';
   console.error('Supabase error ('+where+'):',e);const k=where+msg;if(SB.shown.has(k))return;SB.shown.add(k);
   alert('Supabase error ('+where+'): '+msg+code+(e&&e.hint?'\nHint: '+e.hint:''))}
+/* Staff PINs are checked by Supabase functions; the browser never sees anyone else's PIN */
+async function rpc(fn,args){if(!SB.client)throw new Error('Can\'t reach the server right now. Check your connection and try again.');
+  const r=await SB.client.rpc(fn,args);if(r.error)throw r.error;return r.data}
+const rpcMsg=e=>(e&&(e.message||e.details))||String(e);
 async function refreshFromDb(){ // pull the latest jobs, staff and settings straight from Supabase
   if(!SB.client)return false;
   try{const [jr,sr]=await Promise.all([SB.client.from('jobs').select('*'),SB.client.from('app_state').select('*')]);
@@ -334,8 +338,8 @@ function vBook(){
     <button class="btn acc">Request booking</button></form>`;
 }
 function vLogin(){
-  return `<h1>Staff sign in</h1><p class="lead">Enter your 4-digit employee code.</p>
-  <form class="card" data-f="login"><label for="pin">Employee code</label><input id="pin" name="pin" class="pin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••">
+  return `<h1>Staff sign in</h1><p class="lead">Enter your 4-digit staff PIN.</p>
+  <form class="card" data-f="login"><label for="pin">Staff PIN</label><input id="pin" name="pin" class="pin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••">
   <div class="err" id="l-err"></div><button class="btn">Sign in</button></form>`;
 }
 function whoBar(){const u=user();const ini=u.name.split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
@@ -392,14 +396,14 @@ function vJob(){
 function vStaff(){
   const adm=isAdmin();
   const rows=db.staff.map(s=>{const lock=!adm&&s.role==='Owner';
-    if(lock)return `<div class="staff"><div><label>Name</label><b>${esc(s.name)}</b></div><div><label>Role</label>Owner</div><div><label>Code</label>••••</div><p class="hint acts">Only Tech Admin can change the Owner's passcode.</p></div>`;
+    if(lock)return `<div class="staff"><div><label>Name</label><b>${esc(s.name)}</b></div><div><label>Role</label>Owner</div><div><label>PIN</label>••••</div><p class="hint acts">Only Tech Admin can change the Owner's PIN.</p></div>`;
     return `<form class="staff" data-f="staff" data-id="${s.id}"><div><label for="n-${s.id}">Name</label><input id="n-${s.id}" name="name" value="${esc(s.name)}"></div>
     <div><label for="r-${s.id}">Role</label>${adm?`<select id="r-${s.id}" name="role">${['Owner','Technician'].map(r=>`<option ${s.role===r?'selected':''}>${r}</option>`).join('')}</select>`:`<input type="hidden" name="role" value="${esc(s.role)}">${esc(s.role)}`}</div>
-    <div><label for="c-${s.id}">Passcode</label><input id="c-${s.id}" name="code" value="${esc(s.code)}" inputmode="numeric" maxlength="4"></div>
-    <div class="acts"><button class="btn sm">Save</button>${adm?`<button type="button" class="btn ghost sm" data-a="resetcode" data-id="${s.id}">Random code</button>`:''}<button type="button" class="lnk del" data-a="rmstaff" data-id="${s.id}" data-confirm="Tap to confirm delete">Delete</button></div></form>`}).join('');
-  return `<h1>Manage staff</h1><p class="lead">${adm?'Tech Admin can edit everyone, including the Owner.':'Add, edit or delete workers.'} Passcodes are 4 digits and must be unique. ${ADMIN_CODE} is reserved.</p>
-  <div class="card"><h2>Team (${db.staff.length})</h2>${rows}<div class="err" id="a-err"></div></div>
-  <form class="card" data-f="addstaff" novalidate><h2>Add a worker</h2><div class="row"><div><label for="ns">Name</label><input id="ns" name="name" placeholder="e.g. Sam" autocomplete="off"></div><div><label for="nc">4-digit passcode</label><input id="nc" name="code" inputmode="numeric" maxlength="4" placeholder="e.g. 4455" autocomplete="off"></div></div>
+    <div><label for="c-${s.id}">New PIN</label><input id="c-${s.id}" name="pin" value="" placeholder="••••" inputmode="numeric" maxlength="4" autocomplete="off"></div>
+    <div class="acts"><button class="btn sm">Save</button><button type="button" class="btn ghost sm" data-a="resetcode" data-id="${s.id}">Random PIN</button><button type="button" class="lnk del" data-a="rmstaff" data-id="${s.id}" data-confirm="Tap to confirm delete">Delete</button></div></form>`}).join('');
+  return `<h1>Manage staff</h1><p class="lead">${adm?'Tech Admin can edit everyone, including the Owner.':'Add, edit or delete workers.'} PINs are 4 digits and unique. They're stored securely on the server and never shown here; leave New PIN blank to keep the current one.</p>
+  <div class="card"><h2>Team (${db.staff.length})</h2>${rows}${adm?`<form class="staff" data-f="adminpin"><div><label>Name</label><b>Tech Admin</b></div><div><label>Role</label>Admin</div><div><label for="c-admin">New PIN</label><input id="c-admin" name="pin" placeholder="••••" inputmode="numeric" maxlength="4" autocomplete="off"></div><div class="acts"><button class="btn sm">Save</button><button type="button" class="btn ghost sm" data-a="resetcode" data-id="admin">Random PIN</button></div></form>`:''}<div class="err" id="a-err"></div></div>
+  <form class="card" data-f="addstaff" novalidate><h2>Add a worker</h2><div class="row"><div><label for="ns">Name</label><input id="ns" name="name" placeholder="e.g. Sam" autocomplete="off"></div><div><label for="nc">4-digit PIN</label><input id="nc" name="pin" inputmode="numeric" maxlength="4" placeholder="e.g. 4455" autocomplete="off"></div></div>
   <div class="err" id="s-err"></div><button class="btn">Add worker</button></form>`;
 }
 function vAdmin(){
@@ -435,8 +439,6 @@ function render(focusSel){
 function go(v){st.view=v;st.edit=null;render();scrollTo(0,0)}
 function err(id,m){const e=document.getElementById(id);if(e)e.textContent=m}
 function newPin(){let p;do{p=String(1000+Math.floor(Math.random()*9000))}while(db.jobs.some(j=>j.pin===p));return p}
-function codeOk(code,id){if(!/^\d{4}$/.test(code))return 'Codes must be exactly 4 digits.';if(code===ADMIN_CODE)return ADMIN_CODE+' is reserved for Tech Admin.';if(db.staff.some(s=>s.code===code&&s.id!==id))return 'Code '+code+' is already used by '+db.staff.find(s=>s.code===code&&s.id!==id).name+'.';return ''}
-function freeCode(){let c;do{c=String(1000+Math.floor(Math.random()*9000))}while(codeOk(c));return c}
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;go(b.dataset.v);if(b.dataset.v!=='book'||st.custJob)refreshFromDb().then(ch=>ch&&softRender())});
 document.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target,k=f.dataset.f,fd=new FormData(f),m=String(fd.get('m')||'').trim(),j=job(st.jobId),u=user();
@@ -456,15 +458,27 @@ document.addEventListener('submit',async e=>{
     if(!hit){log(`Failed appointment lookup (phone ${fd.get('phone')||'blank'})`,'Customer');save();return err('c-err','No appointment matches that phone number and PIN.')}
     log(`Reopened appointment #${hit.id} with phone + PIN`,hit.name);st.custJob=hit.id;render();scrollTo(0,0);return}
   if(k==='login'){const p=String(fd.get('pin')).trim();await refreshFromDb();
-    if(p===ADMIN_CODE){st.user='admin';log('Signed in (super-user)','Tech Admin');return render()}
-    const s=db.staff.find(x=>x.code===p);
-    if(s){st.user=s.id;log('Signed in');render()}else{log(`Failed sign-in with code ${p||'(blank)'}`,'Unknown');save();err('l-err','That code isn\'t recognised.')}return}
-  if(k==='staff'){if(!isOwner())return;const s=db.staff.find(x=>x.id===f.dataset.id);if(!isAdmin()&&s.role==='Owner')return;const name=fd.get('name').trim(),code=String(fd.get('code')).trim(),role=isAdmin()?fd.get('role'):s.role;
-    if(!name)return err('a-err','Name can\'t be empty.');const bad=codeOk(code,s.id);if(bad)return err('a-err',bad);
+    if(!/^\d{4}$/.test(p))return err('l-err','Enter your 4-digit PIN.');
+    const btn=f.querySelector('.btn');btn.disabled=true;btn.textContent='Checking…';
+    let row;try{const d=await rpc('verify_staff_pin',{p_pin:p});row=Array.isArray(d)?d[0]:d}catch(e){btn.disabled=false;btn.textContent='Sign in';return err('l-err',rpcMsg(e))}
+    btn.disabled=false;btn.textContent='Sign in';
+    if(!row){log('Failed sign-in attempt','Unknown');save();return err('l-err','That PIN isn\'t recognised.')}
+    st.pin=p;
+    if(row.roll==='Admin'){st.user='admin';log('Signed in (super-user)','Tech Admin');return render()}
+    if(!db.staff.some(x=>x.id===row.staff_id))db.staff.push({id:row.staff_id,name:row.roll==='Owner'?'Owner':'Staff',role:row.roll==='Owner'?'Owner':'Technician'});
+    st.user=row.staff_id;log('Signed in');render();return}
+  if(k==='staff'){if(!isOwner())return;const s=db.staff.find(x=>x.id===f.dataset.id);if(!isAdmin()&&s.role==='Owner')return;const name=fd.get('name').trim(),pin=String(fd.get('pin')||'').trim(),role=isAdmin()?fd.get('role'):s.role;
+    if(!name)return err('a-err','Name can\'t be empty.');if(pin&&!/^\d{4}$/.test(pin))return err('a-err','PINs must be exactly 4 digits.');
     if(s.role==='Owner'&&role!=='Owner'&&db.staff.filter(x=>x.role==='Owner').length<2)return err('a-err','Keep at least one Owner.');
-    if(s.name!==name)log(`Renamed ${s.name} to ${name}`);if(s.code!==code)log(`Changed ${name}'s code from ${s.code} to ${code}`);if(s.role!==role)log(`Changed ${name}'s role to ${role}`);
-    Object.assign(s,{name,code,role});render();return err('a-err',`Saved ${name}.`)}
-  if(k==='addstaff'){if(!isOwner())return;const name=String(fd.get('name')).trim(),code=String(fd.get('code')).trim();if(!name)return err('s-err','Enter a name.');const bad=codeOk(code);if(bad)return err('s-err',bad);const s={id:'s'+uid(),name,role:'Technician',code};db.staff.push(s);log(`Added worker ${name} with code ${code}`);render('#ns');return err('s-err',`Added ${name}. They can sign in with ${code}.`)}
+    if(pin||role!==s.role){try{await rpc('save_staff_pin',{p_caller_pin:st.pin,p_staff_id:s.id,p_roll:role,p_pin:pin||null})}catch(e){return err('a-err',rpcMsg(e))}}
+    if(s.name!==name)log(`Renamed ${s.name} to ${name}`);if(pin)log(`Changed ${name}'s PIN`);if(s.role!==role)log(`Changed ${name}'s role to ${role}`);
+    Object.assign(s,{name,role});render();return err('a-err',`Saved ${name}.${pin?' New PIN is set.':''}`)}
+  if(k==='adminpin'){if(!isAdmin())return;const pin=String(fd.get('pin')||'').trim();if(!/^\d{4}$/.test(pin))return err('a-err','PINs must be exactly 4 digits.');
+    try{await rpc('save_staff_pin',{p_caller_pin:st.pin,p_staff_id:'admin',p_roll:'Admin',p_pin:pin})}catch(e){return err('a-err',rpcMsg(e))}
+    st.pin=pin;log('Changed the Tech Admin PIN');render();return err('a-err','Tech Admin PIN changed. Use the new PIN next time you sign in.')}
+  if(k==='addstaff'){if(!isOwner())return;const name=String(fd.get('name')).trim(),pin=String(fd.get('pin')).trim();if(!name)return err('s-err','Enter a name.');if(!/^\d{4}$/.test(pin))return err('s-err','PINs must be exactly 4 digits.');
+    const s={id:'s'+uid(),name,role:'Technician'};try{await rpc('save_staff_pin',{p_caller_pin:st.pin,p_staff_id:s.id,p_roll:'Technician',p_pin:pin})}catch(e){return err('s-err',rpcMsg(e))}
+    db.staff.push(s);log(`Added worker ${name}`);render('#ns');return err('s-err',`Added ${name}. They can sign in with the PIN you chose.`)}
   if(k==='tpl'){Object.keys(EVN).forEach(x=>{db.settings.tpl[x]={subject:String(fd.get('s-'+x)),body:String(fd.get('b-'+x))}});log('Edited message templates');render();return err('a-err','')}
   if(k==='cchat'){if(!m)return;const c=job(st.custJob);c.chat.push({from:'customer',by:c.name,text:m,at:now()});log(`Customer message on job #${c.id}`,c.name);return render('[data-f=cchat] input')}
   if(!j||!u)return;
@@ -480,7 +494,7 @@ document.addEventListener('submit',async e=>{
   if(k==='task'){j.tasks.push({t:m,done:false,by:null,add:u.name,addAt:now()});log(`Added task on job #${j.id}: "${m}"`)}
   render(`[data-f=${k}] input`);
 });
-document.addEventListener('click',e=>{
+document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;
   if(a==='closedrawer'&&b.classList.contains('shade')&&e.target!==b)return;
   if(b.dataset.confirm&&!b.dataset.sure){b.dataset.sure=1;b.textContent=b.dataset.confirm;return}
@@ -488,7 +502,7 @@ document.addEventListener('click',e=>{
   if(a==='drawer'){st.drawer=true;return render()}
   if(a==='closedrawer'){st.drawer=false;return render()}
   if(a==='quick'){document.getElementById('pin').value=b.dataset.c;return}
-  if(a==='logout'){log('Signed out');st.user=null;st.bpane='jobs';return render()}
+  if(a==='logout'){log('Signed out');st.user=null;st.pin=null;st.bpane='jobs';return render()}
   if(a==='filter'){st.filter=b.dataset.k;return render()}
   if(a==='open'){st.jobId=+b.dataset.id;return go('job')}
   if(a==='toboard')return go('board');
@@ -503,9 +517,12 @@ document.addEventListener('click',e=>{
   if(a==='ascust'){st.custJob=j.id;return go('book')}
   if(a==='toggleset'){db.settings[b.dataset.k]=b.checked;log(`Turned ${b.dataset.k==='text'?'text messages':'emails'} ${b.checked?'on':'off'}`);return render()}
   if(a==='tpldefault'){db.settings.tpl=JSON.parse(JSON.stringify(TPL));log('Restored default message templates');return render()}
-  if(a==='resetcode'&&isAdmin()){const s=db.staff.find(x=>x.id===b.dataset.id),old=s.code;s.code=freeCode();log(`Reset ${s.name}'s code from ${old} to ${s.code}`);render();return err('a-err',`${s.name}'s new code is ${s.code}.`)}
+  if(a==='resetcode'&&isOwner()){const id=b.dataset.id,s=id==='admin'?{id,name:'Tech Admin'}:db.staff.find(x=>x.id===id);let np;
+    try{np=await rpc('reset_staff_pin',{p_caller_pin:st.pin,p_staff_id:id})}catch(e){return err('a-err',rpcMsg(e))}
+    if(id==='admin')st.pin=np;log(`Gave ${s.name} a new random PIN`);render();return err('a-err',`${s.name}'s new PIN is ${np}. Write it down now; it won't be shown again.`)}
   if(a==='rmstaff'&&isOwner()){const s=db.staff.find(x=>x.id===b.dataset.id);if(!isAdmin()&&s.role==='Owner')return;if(s.role==='Owner'&&db.staff.filter(x=>x.role==='Owner').length<2){render();return err('a-err','Keep at least one Owner.')}
-    db.staff=db.staff.filter(x=>x!==s);log(`Removed ${s.name} (code ${s.code})`);return render()}
+    try{await rpc('delete_staff_pin',{p_caller_pin:st.pin,p_staff_id:s.id})}catch(e){render();return err('a-err',rpcMsg(e))}
+    db.staff=db.staff.filter(x=>x!==s);log(`Removed ${s.name}`);return render()}
   if(!j||!u)return;
   if(a==='sign'){Object.assign(j,{signedId:u.id,signedBy:u.name,signedAt:now(),status:'accepted',reBy:null});log(`Accepted & signed job #${j.id}`);notify(j,'accept',{worker:u.name,time:fmt(j.signedAt)})}
   if(a==='unsign'&&(j.signedId===u.id||isOwner())){log(j.signedId===u.id?`Released job #${j.id}`:`Un-signed ${j.signedBy} from job #${j.id}`);Object.assign(j,{signedId:null,signedBy:null,signedAt:null,status:'new',reBy:null})}
