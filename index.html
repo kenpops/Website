@@ -129,6 +129,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--pri);outline:none}
 .log time{color:var(--mute);font-size:12px;white-space:nowrap}
 .log b{font-weight:600}
 .adm{background:var(--acc)}
+.check.wait{background:light-dark(#fff0ea,#3a2119)}
 .deljob{margin-top:10px;background:none;color:#d23a2a;border:1.5px solid #d23a2a}
 .deljob[data-sure]{background:#d23a2a;color:#fff}
 .row3{display:grid;grid-template-columns:5.5em minmax(0,1fr) minmax(0,1fr);gap:8px}
@@ -140,7 +141,7 @@ main{padding-bottom:90px}
   <div class="brand"><span class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg></span>TheBimmerPlug</div>
   <nav class="tabs" role="tablist">
     <button role="tab" id="t-book" data-v="book">Customer<br>booking</button>
-    <button role="tab" id="t-board" data-v="board">Staff login<br>&amp; board</button>
+    <button role="tab" id="t-board" data-v="board">Staff Board</button>
   </nav>
 </header>
 <main id="app"></main>
@@ -162,7 +163,7 @@ const SUPABASE_KEY='sb_publishable_wCcZo19yOjP7oqV2lC5K1A_IWJ0l3lB';
 const SB={shown:new Set(),mode:'local',client:null,known:new Set(),snap:{jobs:{},state:{}},pending:[],timer:null,busy:false};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,10);
 const TPL={
- book:{subject:'Your booking with {business} (#{jobId})',body:'Hi {name}, thanks for booking {service} for your {vehicle} with {business}! Request #{jobId} is set for {when}.\nCheck your status and chat with us anytime: {link}\nPhone: {phone}\nJob PIN: {pin}'},
+ book:{subject:'We received your request (#{jobId})',body:'Hi {name}, thanks for your request for {service} on your {vehicle} with {business}! Request #{jobId} for {when} is not confirmed yet. We will let you know as soon as a team member accepts it.\nCheck your status and chat with us anytime: {link}\nPhone: {phone}\nJob PIN: {pin}'},
  accept:{subject:'A technician accepted your job (#{jobId})',body:'Good news {name}! {worker} has accepted and signed your {vehicle} {service} job (#{jobId}) at {time}.\nTrack it here: {link} (Phone {phone}, PIN {pin})'},
  reply:{subject:'New message from {business} (#{jobId})',body:'{worker} from {business} replied about request #{jobId}:\n"{message}"\nReply here: {link} (Phone {phone}, PIN {pin})'}};
 const EVN={book:'Booking confirmation',accept:'Job accepted & signed',reply:'Staff chat reply'};
@@ -312,14 +313,20 @@ function chatHtml(j,side){
 }
 function vBook(){
   const j=st.custJob&&job(st.custJob);
-  if(j)return `<div class="card"><div class="check"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ok)"><path d="M5 12l5 5L20 7"/></svg></div>
-    <h1>You're booked, ${esc(j.name.split(' ')[0])}.</h1><p class="lead">Request #${j.id} is with our team. Message us below anytime.</p>
+  if(j){const fn=esc(j.name.split(' ')[0]),by={text:'text',email:'email',both:'text and email'}[j.notify]||'text';
+    const head=j.status==='new'
+      ?`<div class="check wait"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="color:var(--acc)"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+        <h1>Request received, ${fn}.</h1><p class="lead">Request #${j.id} is <b>not confirmed yet</b>. A team member will review it and confirm your time, and we'll let you know by ${by} as soon as it's accepted. Message us below anytime.</p>`
+      :`<div class="check"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ok)"><path d="M5 12l5 5L20 7"/></svg></div>
+        ${j.status==='done'?`<h1>All done, ${fn}.</h1><p class="lead">Request #${j.id} is complete. Thanks for choosing ${esc(BIZ)}! Message us below if you need anything.</p>`
+          :`<h1>You're confirmed, ${fn}.</h1><p class="lead">${esc(j.signedBy||'Our team')} accepted request #${j.id}. Message us below anytime.</p>`}`;
+    return `<div class="card">${head}
     <div class="pinbox"><div><span>Your Job PIN</span><br><b>${esc(j.pin)}</b></div><span>Use it with your phone number under<br>“Check my appointment” to come back.</span></div>
     <dl class="sum"><dt>Vehicle</dt><dd>${esc(j.vehicle)}</dd><dt>Service</dt><dd>${esc(j.service)}</dd><dt>Preferred</dt><dd>${esc(j.when)}</dd><dt>Phone</dt><dd>${esc(j.phone)}</dd>${j.email?`<dt>Email</dt><dd>${esc(j.email)}</dd>`:''}<dt>Updates by</dt><dd>${{text:'Text',email:'Email',both:'Text and email'}[j.notify]}</dd>
-    <dt>Status</dt><dd>${j.status==='new'?'Waiting for a technician':j.status==='accepted'?'Accepted by '+esc(j.signedBy)+' · '+fmt(j.signedAt):'Completed'}</dd></dl></div>
+    <dt>Status</dt><dd>${j.status==='new'?'Waiting for confirmation':j.status==='accepted'?'Accepted by '+esc(j.signedBy)+' · '+fmt(j.signedAt):'Completed'}</dd></dl></div>
     <div class="card"><h2>Chat with our team</h2><div class="chat" id="chat">${chatHtml(j,'customer')}</div>
     <form class="send" data-f="cchat"><input name="m" placeholder="Type a message…" autocomplete="off" aria-label="Message"><button class="btn">Send</button></form></div>
-    <div class="flex"><button class="btn ghost" data-a="closeappt">Close appointment</button><button class="btn ghost" data-a="newbook">Book another</button></div>`;
+    <div class="flex"><button class="btn ghost" data-a="closeappt">Close appointment</button><button class="btn ghost" data-a="newbook">Book another</button></div>`}
   const tabs=`<div class="sub" role="tablist"><button role="tab" data-a="cpane" data-k="book" aria-selected="${st.cpane!=='check'}">Book a service</button><button role="tab" data-a="cpane" data-k="check" aria-selected="${st.cpane==='check'}">Check my appointment</button></div>`;
   if(st.cpane==='check')return tabs+`<h1>Check my appointment</h1><p class="lead">Enter the phone number you booked with and the 4-digit Job PIN we sent you.</p>
    <form class="card" data-f="lookup" novalidate><label for="c-phone">Phone number</label><input id="c-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="555-0101">
@@ -427,7 +434,11 @@ function vDrawer(){
      <div><b>To:</b> ${esc(o.to)}</div>${o.subject?`<div><b>Subject:</b> ${esc(o.subject)}</div>`:''}<pre>${esc(o.body)}</pre></div>`).join(''):'<p class="empty">Nothing sent yet. Book a job, accept one, or reply in Customer chat.</p>'}</aside></div>`;
   return h;
 }
-function render(focusSel){
+function upgradeTpl(){const b=db.settings&&db.settings.tpl&&db.settings.tpl.book;if(!b)return;
+  if(b.body==='Hi {name}, thanks for booking {service} for your {vehicle} with {business}! Request #{jobId} is set for {when}.\nCheck your status and chat with us anytime: {link}\nPhone: {phone}\nJob PIN: {pin}'){b.body=TPL.book.body;if(b.subject==='Your booking with {business} (#{jobId})')b.subject=TPL.book.subject}}
+function render(focusSel){upgradeTpl();
+  const staffIn=!!user();if(staffIn&&st.view==='book')st.view='board'; // staff never see the customer booking tab
+  document.getElementById('t-book').hidden=staffIn;document.querySelector('.tabs').style.gridTemplateColumns=staffIn?'minmax(0,1fr)':'';
   document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===(st.view==='job'?'board':st.view)));
   if(st.drawer)st.seen=db.outbox.length;
   app.innerHTML=(st.view==='book'?vBook():st.view==='board'?vBoard():vJob());
