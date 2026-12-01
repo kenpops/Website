@@ -381,18 +381,16 @@ function vJob(){
      <div class="flex" style="margin-top:12px">${j.status!=='done'?'<button class="btn ghost" data-a="complete">Mark job complete</button>':'<button class="btn ghost" data-a="reopen">Reopen job</button>'}${(j.signedId===u.id||own)&&j.status!=='done'?`<button class="btn ghost" data-a="unsign">${own&&j.signedId!==u.id?'Un-sign worker':'Release job'}</button>`:''}</div>`
     :`<button class="btn acc" data-a="sign">Accept &amp; Sign Job as ${esc(u.name)}</button>`;
   const ctrl=own&&others.length?`<div class="ctrl"><b style="font-size:14px">Override<span class="own">Owner &amp; Tech Admin only</span></b><form class="send" data-f="reassign"><select name="to" aria-label="Assign to">${others.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select><button class="btn">${j.signedBy?'Reassign':'Assign'}</button></form></div>`:'';
-  const pane=st.pane==='notes'
-    ?`<p class="meta" style="margin:0 0 8px">Staff only. Customers never see these.${own?' You can edit or delete any note.':''}</p><div class="chat" id="chat">${j.notes.length?j.notes.map(noteRow).join(''):'<p class="empty">No internal notes yet.</p>'}</div>
-      <form class="send" data-f="note"><input name="m" placeholder="Add a team note…" autocomplete="off" aria-label="Team note"><button class="btn">Add</button></form>`
-    :`<p class="meta" style="margin:0 0 8px">Replies go to ${esc(j.name)}'s appointment page and by ${{text:'text',email:'email',both:'text and email'}[j.notify]}.</p><div class="chat" id="chat">${chatHtml(j,'staff')}</div>
-      <form class="send" data-f="schat"><input name="m" placeholder="Reply to customer…" autocomplete="off" aria-label="Reply"><button class="btn">Send</button></form>`;
+  const notesPane=`<p class="meta" style="margin:0 0 8px">Staff only. Customers never see these.${own?' You can edit or delete any note.':''}</p><div class="chat" id="notes">${j.notes.length?j.notes.map(noteRow).join(''):'<p class="empty">No internal notes yet.</p>'}</div>
+      <form class="send" data-f="note"><input name="m" placeholder="Add a team note…" autocomplete="off" aria-label="Team note"><button class="btn">Add</button></form>`;
+  const tasksPane=`${j.tasks.length?j.tasks.map(taskRow).join(''):'<p class="empty">No tasks yet.</p>'}
+   <form class="send" data-f="task"><input name="m" placeholder="Add a task…" autocomplete="off" aria-label="New task"><button class="btn">Add</button></form>`;
   return `<button class="back" data-a="toboard">‹ All jobs</button>
   <div class="card"><div class="jt"><div><div class="meta">Job #${j.id} · booked ${ago(j.created)}</div><h1 style="font-size:28px">${esc(j.service)}</h1></div>${badge(j)}</div>
    <dl class="sum" style="margin:6px 0 14px"><dt>Vehicle</dt><dd>${esc(j.vehicle)}</dd><dt>Customer</dt><dd>${esc(j.name)}</dd><dt>Phone</dt><dd>${esc(j.phone)}</dd>${j.email?`<dt>Email</dt><dd>${esc(j.email)}</dd>`:''}<dt>Preferred</dt><dd>${esc(j.when)}</dd><dt>Details</dt><dd>${esc(j.details)||'—'}</dd><dt>Signed by</dt><dd>${j.signedBy?esc(j.signedBy)+' · '+fmt(j.signedAt):'Not signed yet'}</dd></dl>${sign}${ctrl}</div>
-  <div class="card"><h2>Task checklist <span class="meta">· ${d} of ${j.tasks.length} done</span></h2>
-   ${j.tasks.length?j.tasks.map(taskRow).join(''):'<p class="empty">No tasks yet.</p>'}
-   <form class="send" data-f="task"><input name="m" placeholder="Add a task…" autocomplete="off" aria-label="New task"><button class="btn">Add</button></form></div>
-  <div class="card"><div class="seg" role="tablist"><button role="tab" data-a="pane" data-k="chat" aria-selected="${st.pane!=='notes'}">Customer chat (${j.chat.length})</button><button role="tab" data-a="pane" data-k="notes" aria-selected="${st.pane==='notes'}">Internal notes (${j.notes.length})</button></div>${pane}</div>
+  <div class="card"><div class="seg" role="tablist"><button role="tab" data-a="pane" data-k="tasks" aria-selected="${st.pane!=='notes'}">Task checklist (${d}/${j.tasks.length})</button><button role="tab" data-a="pane" data-k="notes" aria-selected="${st.pane==='notes'}">Internal notes (${j.notes.length})</button></div>${st.pane==='notes'?notesPane:tasksPane}</div>
+  <div class="card"><h2>Customer chat</h2><p class="meta" style="margin:0 0 8px">Replies go to ${esc(j.name)}'s appointment page and by ${{text:'text',email:'email',both:'text and email'}[j.notify]}.</p><div class="chat" id="chat">${chatHtml(j,'staff')}</div>
+      <form class="send" data-f="schat"><input name="m" placeholder="Reply to customer…" autocomplete="off" aria-label="Reply"><button class="btn">Send</button></form></div>
   ${own?`<button class="btn deljob" data-a="deljob" data-confirm="Tap again to permanently delete job #${j.id}">Delete this job</button><div class="err" id="j-err"></div>`:''}`;
 }
 function vStaff(){
@@ -434,7 +432,7 @@ function render(focusSel){
   if(st.drawer)st.seen=db.outbox.length;
   app.innerHTML=(st.view==='book'?vBook():st.view==='board'?vBoard():vJob());
   layer.innerHTML='';
-  const c=document.getElementById('chat');if(c)c.scrollTop=c.scrollHeight;
+  ['chat','notes'].forEach(id=>{const c=document.getElementById(id);if(c)c.scrollTop=c.scrollHeight});
   if(focusSel){const el=app.querySelector(focusSel);if(el)el.focus()}
   save();
 }
