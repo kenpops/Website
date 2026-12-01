@@ -129,6 +129,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--pri);outline:none}
 .log time{color:var(--mute);font-size:12px;white-space:nowrap}
 .log b{font-weight:600}
 .adm{background:var(--acc)}
+.deljob{margin-top:10px;background:none;color:#d23a2a;border:1.5px solid #d23a2a}
+.deljob[data-sure]{background:#d23a2a;color:#fff}
 .row3{display:grid;grid-template-columns:5.5em minmax(0,1fr) minmax(0,1fr);gap:8px}
 .tt small .dn{color:var(--ok);font-weight:600}
 .staff b{display:block;min-height:40px;line-height:40px}
@@ -197,7 +199,7 @@ async function refreshFromDb(){ // pull the latest jobs, staff and settings stra
   if(!SB.client)return false;
   try{const [jr,sr]=await Promise.all([SB.client.from('jobs').select('*'),SB.client.from('app_state').select('*')]);
     if(jr.error)throw jr.error;if(sr.error)throw sr.error;
-    let ch=false;jr.data.forEach(r=>{if(applyJob(r))ch=true});sr.data.forEach(r=>{if(applyState(r))ch=true});return ch}
+    let ch=false;const ids=new Set(jr.data.map(r=>r.id));db.jobs.filter(x=>SB.known.has(x.id)&&!ids.has(x.id)).forEach(x=>{if(removeJob(x.id))ch=true});jr.data.forEach(r=>{if(applyJob(r))ch=true});sr.data.forEach(r=>{if(applyState(r))ch=true});return ch}
   catch(e){sbErr('loading data',e);return false}}
 function syncSoon(){if(!SB.client)return;clearTimeout(SB.timer);SB.timer=setTimeout(flush,250)}
 async function flush(){
@@ -222,6 +224,7 @@ async function flush(){
 }
 function applyJob(row){if(!row||row.id==null)return;SB.known.add(row.id);const s=JSON.stringify(row.data);SB.snap.jobs[row.id]=s;
   const i=db.jobs.findIndex(x=>x.id===row.id);if(i>=0&&JSON.stringify(db.jobs[i])===s)return false;if(i>=0)db.jobs[i]=row.data;else db.jobs.push(row.data);return true}
+function removeJob(id){if(id==null)return false;delete SB.snap.jobs[id];const n=db.jobs.length;db.jobs=db.jobs.filter(x=>x.id!==id);if(st.jobId===id)st.jobId=null;if(st.custJob===id)st.custJob=null;return db.jobs.length!==n}
 function applyState(row){if(!row||!['staff','settings'].includes(row.key))return false;const s=JSON.stringify(row.data);SB.snap.state[row.key]=s;if(JSON.stringify(db[row.key])===s)return false;db[row.key]=row.data;return true}
 function applyLog(row){if(!row||db.log.some(l=>l.uid===row.id))return false;db.log.push({uid:row.id,at:Date.parse(row.at),who:row.who,what:row.what});db.log.sort((a,b)=>b.at-a.at);db.log.length=Math.min(db.log.length,400);return true}
 async function initSync(){
@@ -240,7 +243,7 @@ async function initSync(){
       SB.pending.push(...db.log.filter(e=>e.uid));
     }
     c.channel('booking-live')
-     .on('postgres_changes',{event:'*',schema:'public',table:'jobs'},p=>{if(applyJob(p.new))softRender()})
+     .on('postgres_changes',{event:'*',schema:'public',table:'jobs'},p=>{if(p.eventType==='DELETE'){if(removeJob(p.old&&p.old.id))softRender()}else if(applyJob(p.new))softRender()})
      .on('postgres_changes',{event:'*',schema:'public',table:'app_state'},p=>{if(applyState(p.new))softRender()})
      .on('postgres_changes',{event:'INSERT',schema:'public',table:'activity_log'},p=>{if(applyLog(p.new))softRender()})
      .subscribe(s=>{const m=s==='SUBSCRIBED'?'live':(s==='CHANNEL_ERROR'||s==='TIMED_OUT')?'offline':SB.mode;if(m!==SB.mode){SB.mode=m;softRender()}});
@@ -349,9 +352,9 @@ function vBoard(){
   const f=st.filter,me=user().id;
   const list=db.jobs.slice().sort((a,b)=>b.created-a.created).filter(j=>f==='all'||(f==='mine'?j.signedId===me:j.status===f));
   const n=s=>db.jobs.filter(j=>j.status===s).length;
-  const bp=isOwner()?st.bpane||'jobs':'jobs';
-  const mtabs=isOwner()?`<div class="sub" style="grid-template-columns:repeat(${isAdmin()?3:2},minmax(0,1fr))" role="tablist">${[['jobs','Job board'],['staff','Manage staff'],...(isAdmin()?[['admin','Admin tools']]:[])].map(([k,l])=>`<button role="tab" data-a="bpane" data-k="${k}" aria-selected="${bp===k}">${l}</button>`).join('')}</div>`:'';
-  if(bp==='staff')return whoBar()+mtabs+vStaff();
+  const bp=isAdmin()?st.bpane||'jobs':'jobs';
+  const mtabs=isAdmin()?`<div class="sub" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="tablist">${[['jobs','Job board'],['staff','Manage staff'],['admin','Admin tools']].map(([k,l])=>`<button role="tab" data-a="bpane" data-k="${k}" aria-selected="${bp===k}">${l}</button>`).join('')}</div>`:'';
+  if(bp==='staff'&&isAdmin())return whoBar()+mtabs+vStaff();
   if(bp==='admin')return whoBar()+mtabs+vAdmin();
   return whoBar()+mtabs+`<h1>Job board</h1><p class="lead">${db.jobs.length} jobs · ${n('new')} new · ${n('accepted')} in progress${isOwner()?` · ${isAdmin()?'Super-user':'Owner'} controls on`:''}</p>
   <div class="chips">${[['all','All'],['new','New'],['accepted','Accepted'],['mine','Mine'],['done','Done']].map(([k,l])=>`<button aria-pressed="${f===k}" data-a="filter" data-k="${k}">${l}</button>`).join('')}</div>
@@ -391,7 +394,8 @@ function vJob(){
    ${j.tasks.length?j.tasks.map(taskRow).join(''):'<p class="empty">No tasks yet.</p>'}
    <form class="send" data-f="task"><input name="m" placeholder="Add a task…" autocomplete="off" aria-label="New task"><button class="btn">Add</button></form></div>
   <div class="card"><div class="seg" role="tablist"><button role="tab" data-a="pane" data-k="chat" aria-selected="${st.pane!=='notes'}">Customer chat (${j.chat.length})</button><button role="tab" data-a="pane" data-k="notes" aria-selected="${st.pane==='notes'}">Internal notes (${j.notes.length})</button></div>${pane}</div>
-  <button class="btn ghost" data-a="ascust">Preview as this customer</button>`;
+  <button class="btn ghost" data-a="ascust">Preview as this customer</button>
+  ${own?`<button class="btn deljob" data-a="deljob" data-confirm="Tap again to permanently delete job #${j.id}">Delete this job</button><div class="err" id="j-err"></div>`:''}`;
 }
 function vStaff(){
   const adm=isAdmin();
@@ -401,7 +405,7 @@ function vStaff(){
     <div><label for="r-${s.id}">Role</label>${adm?`<select id="r-${s.id}" name="role">${['Owner','Technician'].map(r=>`<option ${s.role===r?'selected':''}>${r}</option>`).join('')}</select>`:`<input type="hidden" name="role" value="${esc(s.role)}">${esc(s.role)}`}</div>
     <div><label for="c-${s.id}">New PIN</label><input id="c-${s.id}" name="pin" value="" placeholder="••••" inputmode="numeric" maxlength="4" autocomplete="off"></div>
     <div class="acts"><button class="btn sm">Save</button><button type="button" class="btn ghost sm" data-a="resetcode" data-id="${s.id}">Random PIN</button><button type="button" class="lnk del" data-a="rmstaff" data-id="${s.id}" data-confirm="Tap to confirm delete">Delete</button></div></form>`}).join('');
-  return `<h1>Manage staff</h1><p class="lead">${adm?'Tech Admin can edit everyone, including the Owner.':'Add, edit or delete workers.'} PINs are 4 digits and unique. They're stored securely on the server and never shown here; leave New PIN blank to keep the current one.</p>
+  return `<h1>Manage staff</h1><p class="lead">Only Tech Admin can manage staff. PINs are 4 digits and unique. They're stored securely on the server and never shown here; leave New PIN blank to keep the current one.</p>
   <div class="card"><h2>Team (${db.staff.length})</h2>${rows}${adm?`<form class="staff" data-f="adminpin"><div><label>Name</label><b>Tech Admin</b></div><div><label>Role</label>Admin</div><div><label for="c-admin">New PIN</label><input id="c-admin" name="pin" placeholder="••••" inputmode="numeric" maxlength="4" autocomplete="off"></div><div class="acts"><button class="btn sm">Save</button><button type="button" class="btn ghost sm" data-a="resetcode" data-id="admin">Random PIN</button></div></form>`:''}<div class="err" id="a-err"></div></div>
   <form class="card" data-f="addstaff" novalidate><h2>Add a worker</h2><div class="row"><div><label for="ns">Name</label><input id="ns" name="name" placeholder="e.g. Sam" autocomplete="off"></div><div><label for="nc">4-digit PIN</label><input id="nc" name="pin" inputmode="numeric" maxlength="4" placeholder="e.g. 4455" autocomplete="off"></div></div>
   <div class="err" id="s-err"></div><button class="btn">Add worker</button></form>`;
@@ -467,7 +471,7 @@ document.addEventListener('submit',async e=>{
     if(row.roll==='Admin'){st.user='admin';log('Signed in (super-user)','Tech Admin');return render()}
     if(!db.staff.some(x=>x.id===row.staff_id))db.staff.push({id:row.staff_id,name:row.roll==='Owner'?'Owner':'Staff',role:row.roll==='Owner'?'Owner':'Technician'});
     st.user=row.staff_id;log('Signed in');render();return}
-  if(k==='staff'){if(!isOwner())return;const s=db.staff.find(x=>x.id===f.dataset.id);if(!isAdmin()&&s.role==='Owner')return;const name=fd.get('name').trim(),pin=String(fd.get('pin')||'').trim(),role=isAdmin()?fd.get('role'):s.role;
+  if(k==='staff'){if(!isAdmin())return;const s=db.staff.find(x=>x.id===f.dataset.id);if(!isAdmin()&&s.role==='Owner')return;const name=fd.get('name').trim(),pin=String(fd.get('pin')||'').trim(),role=isAdmin()?fd.get('role'):s.role;
     if(!name)return err('a-err','Name can\'t be empty.');if(pin&&!/^\d{4}$/.test(pin))return err('a-err','PINs must be exactly 4 digits.');
     if(s.role==='Owner'&&role!=='Owner'&&db.staff.filter(x=>x.role==='Owner').length<2)return err('a-err','Keep at least one Owner.');
     if(pin||role!==s.role){try{await rpc('save_staff_pin',{p_caller_pin:st.pin,p_staff_id:s.id,p_roll:role,p_pin:pin||null})}catch(e){return err('a-err',rpcMsg(e))}}
@@ -476,7 +480,7 @@ document.addEventListener('submit',async e=>{
   if(k==='adminpin'){if(!isAdmin())return;const pin=String(fd.get('pin')||'').trim();if(!/^\d{4}$/.test(pin))return err('a-err','PINs must be exactly 4 digits.');
     try{await rpc('save_staff_pin',{p_caller_pin:st.pin,p_staff_id:'admin',p_roll:'Admin',p_pin:pin})}catch(e){return err('a-err',rpcMsg(e))}
     st.pin=pin;log('Changed the Tech Admin PIN');render();return err('a-err','Tech Admin PIN changed. Use the new PIN next time you sign in.')}
-  if(k==='addstaff'){if(!isOwner())return;const name=String(fd.get('name')).trim(),pin=String(fd.get('pin')).trim();if(!name)return err('s-err','Enter a name.');if(!/^\d{4}$/.test(pin))return err('s-err','PINs must be exactly 4 digits.');
+  if(k==='addstaff'){if(!isAdmin())return;const name=String(fd.get('name')).trim(),pin=String(fd.get('pin')).trim();if(!name)return err('s-err','Enter a name.');if(!/^\d{4}$/.test(pin))return err('s-err','PINs must be exactly 4 digits.');
     const s={id:'s'+uid(),name,role:'Technician'};try{await rpc('save_staff_pin',{p_caller_pin:st.pin,p_staff_id:s.id,p_roll:'Technician',p_pin:pin})}catch(e){return err('s-err',rpcMsg(e))}
     db.staff.push(s);log(`Added worker ${name}`);render('#ns');return err('s-err',`Added ${name}. They can sign in with the PIN you chose.`)}
   if(k==='tpl'){Object.keys(EVN).forEach(x=>{db.settings.tpl[x]={subject:String(fd.get('s-'+x)),body:String(fd.get('b-'+x))}});log('Edited message templates');render();return err('a-err','')}
@@ -517,15 +521,19 @@ document.addEventListener('click',async e=>{
   if(a==='ascust'){st.custJob=j.id;return go('book')}
   if(a==='toggleset'){db.settings[b.dataset.k]=b.checked;log(`Turned ${b.dataset.k==='text'?'text messages':'emails'} ${b.checked?'on':'off'}`);return render()}
   if(a==='tpldefault'){db.settings.tpl=JSON.parse(JSON.stringify(TPL));log('Restored default message templates');return render()}
-  if(a==='resetcode'&&isOwner()){const id=b.dataset.id,s=id==='admin'?{id,name:'Tech Admin'}:db.staff.find(x=>x.id===id);let np;
+  if(a==='resetcode'&&isAdmin()){const id=b.dataset.id,s=id==='admin'?{id,name:'Tech Admin'}:db.staff.find(x=>x.id===id);let np;
     try{np=await rpc('reset_staff_pin',{p_caller_pin:st.pin,p_staff_id:id})}catch(e){return err('a-err',rpcMsg(e))}
     if(id==='admin')st.pin=np;log(`Gave ${s.name} a new random PIN`);render();return err('a-err',`${s.name}'s new PIN is ${np}. Write it down now; it won't be shown again.`)}
-  if(a==='rmstaff'&&isOwner()){const s=db.staff.find(x=>x.id===b.dataset.id);if(!isAdmin()&&s.role==='Owner')return;if(s.role==='Owner'&&db.staff.filter(x=>x.role==='Owner').length<2){render();return err('a-err','Keep at least one Owner.')}
+  if(a==='rmstaff'&&isAdmin()){const s=db.staff.find(x=>x.id===b.dataset.id);if(!isAdmin()&&s.role==='Owner')return;if(s.role==='Owner'&&db.staff.filter(x=>x.role==='Owner').length<2){render();return err('a-err','Keep at least one Owner.')}
     try{await rpc('delete_staff_pin',{p_caller_pin:st.pin,p_staff_id:s.id})}catch(e){render();return err('a-err',rpcMsg(e))}
     db.staff=db.staff.filter(x=>x!==s);log(`Removed ${s.name}`);return render()}
   if(!j||!u)return;
   if(a==='sign'){Object.assign(j,{signedId:u.id,signedBy:u.name,signedAt:now(),status:'accepted',reBy:null});log(`Accepted & signed job #${j.id}`);notify(j,'accept',{worker:u.name,time:fmt(j.signedAt)})}
   if(a==='unsign'&&(j.signedId===u.id||isOwner())){log(j.signedId===u.id?`Released job #${j.id}`:`Un-signed ${j.signedBy} from job #${j.id}`);Object.assign(j,{signedId:null,signedBy:null,signedAt:null,status:'new',reBy:null})}
+  if(a==='deljob'&&isOwner()){const id=j.id;
+    if(SB.client){b.disabled=true;b.textContent='Deleting…';try{await rpc('delete_job',{p_caller_pin:st.pin,p_job_id:id})}catch(e){render();return err('j-err','Could not delete: '+rpcMsg(e))}}
+    db.jobs=db.jobs.filter(x=>x.id!==id);delete SB.snap.jobs[id];if(st.custJob===id)st.custJob=null;st.jobId=null;
+    log(`Deleted job #${id} (${j.service}, ${j.name})`);return go('board')}
   if(a==='complete'){j.status='done';log(`Marked job #${j.id} complete`)}
   if(a==='reopen'){j.status='accepted';log(`Reopened job #${j.id}`)}
   if(a==='toggle'){const t=j.tasks[+b.dataset.i];t.done=!t.done;t.by=t.done?u.name:null;t.doneAt=t.done?now():null;log(`${t.done?'Crossed out':'Un-crossed'} task on job #${j.id}: "${t.t}"`)}
