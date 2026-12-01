@@ -129,6 +129,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--pri);outline:none}
 .log time{color:var(--mute);font-size:12px;white-space:nowrap}
 .log b{font-weight:600}
 .adm{background:var(--acc)}
+.pvbar{display:flex;align-items:center;gap:10px;justify-content:space-between;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 12px;margin-bottom:14px;font-size:14px;font-weight:600}
+.pvbar .btn{background:var(--bg);color:var(--ink);white-space:nowrap;flex:none}
+.preview form[data-f=cchat],.preview [data-a=closeappt],.preview [data-a=newbook]{display:none}
 .check.wait{background:light-dark(#fff0ea,#3a2119)}
 .deljob{margin-top:10px;background:none;color:#d23a2a;border:1.5px solid #d23a2a}
 .deljob[data-sure]{background:#d23a2a;color:#fff}
@@ -182,7 +185,7 @@ function seed(){const t=now();return{seq:3,sseq:4,
   notes:[],chat:[{from:'customer',by:'James Carter',text:'How long will the deep clean take? I need the truck back by 6.',at:t-1.1*H}]}]}}
 let db; try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!db||!Array.isArray(db.jobs)||!db.staff)db=seed();
-const st={view:'book',cpane:'book',user:null,jobId:null,custJob:null,filter:'all',pane:'chat',edit:null,drawer:false,seen:0};
+const st={view:'book',cpane:'book',user:null,jobId:null,custJob:null,filter:'new',pane:'chat',edit:null,drawer:false,seen:0};
 try{const s=JSON.parse(sessionStorage.getItem(KEY+'s'));if(s)Object.assign(st,s,{edit:null,drawer:false})}catch(e){}
 if(!st.pin)st.user=null;
 function save(){(db.staff||[]).forEach(s=>{delete s.code});try{localStorage.setItem(KEY,JSON.stringify(db));const{edit,drawer,...keep}=st;sessionStorage.setItem(KEY+'s',JSON.stringify(keep))}catch(e){}syncSoon()}
@@ -363,10 +366,10 @@ function vBoard(){
   if(bp==='staff'&&isAdmin())return whoBar()+mtabs+vStaff();
   if(bp==='admin')return whoBar()+mtabs+vAdmin();
   return whoBar()+mtabs+`<h1>Job board</h1><p class="lead">${db.jobs.length} jobs · ${n('new')} new · ${n('accepted')} in progress${isOwner()?` · ${isAdmin()?'Super-user':'Owner'} controls on`:''}</p>
-  <div class="chips">${[['all','All'],['new','New'],['accepted','Accepted'],['mine','Mine'],['done','Done']].map(([k,l])=>`<button aria-pressed="${f===k}" data-a="filter" data-k="${k}">${l}</button>`).join('')}</div>
+  <div class="chips">${[['new','New'],['accepted','Accepted'],['mine','Mine'],['done','Complete'],['all','All']].map(([k,l])=>`<button aria-pressed="${f===k}" data-a="filter" data-k="${k}">${l}</button>`).join('')}</div>
   ${list.length?list.map(j=>{const d=j.tasks.filter(t=>t.done).length,p=j.tasks.length?Math.round(d/j.tasks.length*100):0;
     return `<button class="job" data-a="open" data-id="${j.id}"><div class="jt"><div><b>${esc(j.service)}</b><div class="meta">#${j.id} · ${esc(j.vehicle)} · ${esc(j.name)}</div><div class="meta">${esc(j.when)}</div></div>${badge(j)}</div>
-    <div class="bar"><i style="width:${p}%"></i></div><div class="foot"><span>${d}/${j.tasks.length} tasks</span><span>${j.chat.length} chat</span><span>${j.notes.length} notes</span>${j.signedBy?`<span>Signed: ${esc(j.signedBy)} ${hm2(j.signedAt)}</span>`:'<span>Not signed yet</span>'}<span>${ago(j.created)}</span></div></button>`}).join(''):'<p class="card empty">No jobs in this filter.</p>'}`;
+    <div class="bar"><i style="width:${p}%"></i></div><div class="foot"><span>${d}/${j.tasks.length} tasks</span><span>${j.chat.length} chat</span><span>${j.notes.length} notes</span>${j.signedBy?`<span>Signed: ${esc(j.signedBy)} ${hm2(j.signedAt)}</span>`:'<span>Not signed yet</span>'}<span>${ago(j.created)}</span></div></button>`}).join(''):`<p class="card empty">${{new:'No new jobs right now.',accepted:'No accepted jobs right now.',mine:'You have no jobs signed to you.',done:'No completed jobs yet.'}[f]||'No jobs yet.'}</p>`}`;
 }
 function taskRow(t,i){
   const me=user().name,can=isOwner(),mineT=t.add===me;
@@ -398,6 +401,7 @@ function vJob(){
   <div class="card"><div class="seg" role="tablist"><button role="tab" data-a="pane" data-k="tasks" aria-selected="${st.pane!=='notes'}">Task checklist (${d}/${j.tasks.length})</button><button role="tab" data-a="pane" data-k="notes" aria-selected="${st.pane==='notes'}">Internal notes (${j.notes.length})</button></div>${st.pane==='notes'?notesPane:tasksPane}</div>
   <div class="card"><h2>Customer chat</h2><p class="meta" style="margin:0 0 8px">Replies go to ${esc(j.name)}'s appointment page and by ${{text:'text',email:'email',both:'text and email'}[j.notify]}.</p><div class="chat" id="chat">${chatHtml(j,'staff')}</div>
       <form class="send" data-f="schat"><input name="m" placeholder="Reply to customer…" autocomplete="off" aria-label="Reply"><button class="btn">Send</button></form></div>
+  ${isAdmin()?`<button class="btn ghost" data-a="preview">Preview as customer</button>`:''}
   ${own?`<button class="btn deljob" data-a="deljob" data-confirm="Tap again to permanently delete job #${j.id}">Delete this job</button><div class="err" id="j-err"></div>`:''}`;
 }
 function vStaff(){
@@ -436,12 +440,15 @@ function vDrawer(){
 }
 function upgradeTpl(){const b=db.settings&&db.settings.tpl&&db.settings.tpl.book;if(!b)return;
   if(b.body==='Hi {name}, thanks for booking {service} for your {vehicle} with {business}! Request #{jobId} is set for {when}.\nCheck your status and chat with us anytime: {link}\nPhone: {phone}\nJob PIN: {pin}'){b.body=TPL.book.body;if(b.subject==='Your booking with {business} (#{jobId})')b.subject=TPL.book.subject}}
+function vPreview(){ // Tech Admin only: read-only view of exactly what the customer sees
+  const keep=st.custJob;st.custJob=st.preview;const html=vBook();st.custJob=keep;
+  return `<div class="pvbar"><span>Customer preview of job #${st.preview}. Read only.</span><button class="btn sm" data-a="endpreview">Back to job</button></div><div class="preview">${html}</div>`}
 function render(focusSel){upgradeTpl();
-  const staffIn=!!user();if(staffIn&&st.view==='book')st.view='board'; // staff never see the customer booking tab
+  const staffIn=!!user();if(staffIn&&st.view==='book')st.view='board';if(st.view==='preview'&&(!isAdmin()||!job(st.preview)))st.view=staffIn?'board':'book'; // staff never see the customer booking tab
   document.getElementById('t-book').hidden=staffIn;document.querySelector('.tabs').style.gridTemplateColumns=staffIn?'minmax(0,1fr)':'';
-  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===(st.view==='job'?'board':st.view)));
+  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===(st.view==='job'||st.view==='preview'?'board':st.view)));
   if(st.drawer)st.seen=db.outbox.length;
-  app.innerHTML=(st.view==='book'?vBook():st.view==='board'?vBoard():vJob());
+  app.innerHTML=(st.view==='book'?vBook():st.view==='board'?vBoard():st.view==='preview'?vPreview():vJob());
   layer.innerHTML='';
   ['chat','notes'].forEach(id=>{const c=document.getElementById(id);if(c)c.scrollTop=c.scrollHeight});
   if(focusSel){const el=app.querySelector(focusSel);if(el)el.focus()}
@@ -474,7 +481,7 @@ document.addEventListener('submit',async e=>{
     let row;try{const d=await rpc('verify_staff_pin',{p_pin:p});row=Array.isArray(d)?d[0]:d}catch(e){btn.disabled=false;btn.textContent='Sign in';return err('l-err',rpcMsg(e))}
     btn.disabled=false;btn.textContent='Sign in';
     if(!row){log('Failed sign-in attempt','Unknown');save();return err('l-err','That PIN isn\'t recognised.')}
-    st.pin=p;
+    st.pin=p;st.filter='new';st.bpane='jobs';
     if(row.roll==='Admin'){st.user='admin';log('Signed in (super-user)','Tech Admin');return render()}
     if(!db.staff.some(x=>x.id===row.staff_id))db.staff.push({id:row.staff_id,name:row.roll==='Owner'?'Owner':'Staff',role:row.roll==='Owner'?'Owner':'Technician'});
     st.user=row.staff_id;log('Signed in');render();return}
@@ -491,7 +498,7 @@ document.addEventListener('submit',async e=>{
     const s={id:'s'+uid(),name,role:'Technician'};try{await rpc('save_staff_pin',{p_caller_pin:st.pin,p_staff_id:s.id,p_roll:'Technician',p_pin:pin})}catch(e){return err('s-err',rpcMsg(e))}
     db.staff.push(s);log(`Added worker ${name}`);render('#ns');return err('s-err',`Added ${name}. They can sign in with the PIN you chose.`)}
   if(k==='tpl'){Object.keys(EVN).forEach(x=>{db.settings.tpl[x]={subject:String(fd.get('s-'+x)),body:String(fd.get('b-'+x))}});log('Edited message templates');render();return err('a-err','')}
-  if(k==='cchat'){if(!m)return;const c=job(st.custJob);c.chat.push({from:'customer',by:c.name,text:m,at:now()});log(`Customer message on job #${c.id}`,c.name);return render('[data-f=cchat] input')}
+  if(k==='cchat'){if(!m||st.view==='preview')return;const c=job(st.custJob);c.chat.push({from:'customer',by:c.name,text:m,at:now()});log(`Customer message on job #${c.id}`,c.name);return render('[data-f=cchat] input')}
   if(!j||!u)return;
   if(k==='reassign'){if(!isOwner())return;const s=db.staff.find(x=>x.id===fd.get('to'));const was=j.signedBy;Object.assign(j,{signedId:s.id,signedBy:s.name,signedAt:now(),status:j.status==='done'?'done':'accepted',reBy:u.name});
     log(was?`Reassigned job #${j.id} from ${was} to ${s.name}`:`Assigned job #${j.id} to ${s.name}`);return render()}
@@ -517,6 +524,7 @@ document.addEventListener('click',async e=>{
   if(a==='filter'){st.filter=b.dataset.k;return render()}
   if(a==='open'){st.jobId=+b.dataset.id;return go('job')}
   if(a==='toboard')return go('board');
+  if(a==='endpreview'){st.jobId=st.preview;return go('job')}
   if(a==='bpane'){st.bpane=b.dataset.k;st.edit=null;return render()}
   if(a==='cpane'){st.cpane=b.dataset.k;return render()}
   if(a==='newbook'){st.custJob=null;st.cpane='book';return go('book')}
@@ -524,7 +532,7 @@ document.addEventListener('click',async e=>{
   if(a==='pane'){st.pane=b.dataset.k;st.edit=null;return render()}
   if(a==='edit'){st.edit=b.dataset.k;return render('.inl input')}
   if(a==='canceledit'){st.edit=null;return render()}
-  if(a==='reset'){db=seed();Object.assign(st,{bpane:'jobs',jobId:null,custJob:null,filter:'all',seen:0,user:null});return render()}
+  if(a==='reset'){db=seed();Object.assign(st,{bpane:'jobs',jobId:null,custJob:null,filter:'new',seen:0,user:null});return render()}
   if(a==='toggleset'){db.settings[b.dataset.k]=b.checked;log(`Turned ${b.dataset.k==='text'?'text messages':'emails'} ${b.checked?'on':'off'}`);return render()}
   if(a==='tpldefault'){db.settings.tpl=JSON.parse(JSON.stringify(TPL));log('Restored default message templates');return render()}
   if(a==='resetcode'&&isAdmin()){const id=b.dataset.id,s=id==='admin'?{id,name:'Tech Admin'}:db.staff.find(x=>x.id===id);let np;
@@ -540,6 +548,7 @@ document.addEventListener('click',async e=>{
     if(SB.client){b.disabled=true;b.textContent='Deleting…';try{await rpc('delete_job',{p_caller_pin:st.pin,p_job_id:id})}catch(e){render();return err('j-err','Could not delete: '+rpcMsg(e))}}
     db.jobs=db.jobs.filter(x=>x.id!==id);delete SB.snap.jobs[id];if(st.custJob===id)st.custJob=null;st.jobId=null;
     log(`Deleted job #${id} (${j.service}, ${j.name})`);return go('board')}
+  if(a==='preview'&&isAdmin()){st.preview=j.id;st.view='preview';render();return scrollTo(0,0)}
   if(a==='complete'){j.status='done';log(`Marked job #${j.id} complete`)}
   if(a==='reopen'){j.status='accepted';log(`Reopened job #${j.id}`)}
   if(a==='toggle'){const t=j.tasks[+b.dataset.i];t.done=!t.done;t.by=t.done?u.name:null;t.doneAt=t.done?now():null;log(`${t.done?'Crossed out':'Un-crossed'} task on job #${j.id}: "${t.t}"`)}
